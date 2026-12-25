@@ -2,7 +2,8 @@
 
 import { useState, type FormEvent } from 'react';
 import { Button } from '@/components/ui/button';
-import { useCreateTaxpayerInputSnapshot, useLatestTaxpayerInputSnapshot } from '@/hooks/useTax';
+import { useCreateTaxpayerInputSnapshot, useLatestTaxpayerInputSnapshot, useLegalTaxPolicyCatalog } from '@/hooks/useTax';
+import { deemedValuesRequired } from '@/lib/legal-policy-status';
 import { ApiRequestError } from '@/types';
 import type { CreateTaxpayerInputSnapshotRequest, Jurisdiction, TaxpayerInputPayload, TaxpayerInputSnapshot } from '@/types/tax';
 
@@ -30,11 +31,18 @@ type DeemedValueDraft = {
   market_value: string;
 };
 
+/** Prices that are not asked for go back unchanged, with the source that they name. */
+export function keepStoredPrices(current: TaxpayerInputPayload | undefined, editedSourceID: string, sourceID: string) {
+  const values = current?.deemed_acquisition_values ?? [];
+  const replaced = sourceID !== editedSourceID && values.some(item => item.source_id === editedSourceID);
+  return { values, sources: replaced ? current!.sources.filter(source => source.source_id === editedSourceID) : [] };
+}
+
 function ErrorNotice({ error }: { error: unknown }) {
   return <p role="alert" className="text-sm text-red-600 break-words">{error instanceof Error ? error.message : '납세자 입력을 처리하지 못했습니다.'}</p>;
 }
 
-function TaxpayerInputForm({ jurisdiction, year, snapshot }: { jurisdiction: Jurisdiction; year: number; snapshot?: TaxpayerInputSnapshot }) {
+function TaxpayerInputForm({ jurisdiction, year, snapshot, askPrices }: { jurisdiction: Jurisdiction; year: number; snapshot?: TaxpayerInputSnapshot; askPrices: boolean }) {
   const create = useCreateTaxpayerInputSnapshot();
   const current = snapshot?.payload;
   const initialSourceID = current?.crypto_gross_receipts?.source_id
@@ -74,7 +82,8 @@ function TaxpayerInputForm({ jurisdiction, year, snapshot }: { jurisdiction: Jur
       if (existing?.amount.value === value && (existing.source_id !== initialSourceID || sourceID === initialSourceID)) return existing;
       return { amount: { value, scale: scale(value) }, source_id: sourceID };
     };
-    const retainedSources = current?.sources.filter(source => source.source_id !== initialSourceID) ?? [];
+    const stored = askPrices ? { values: [], sources: [] } : keepStoredPrices(current, initialSourceID, sourceID);
+    const retainedSources = [...current?.sources.filter(source => source.source_id !== initialSourceID) ?? [], ...stored.sources];
     const payload: TaxpayerInputPayload = {
       ...current,
       taxpayer_type: 'INDIVIDUAL',
@@ -91,7 +100,7 @@ function TaxpayerInputForm({ jurisdiction, year, snapshot }: { jurisdiction: Jur
       other_comprehensive_income: sourced(otherIncome, current?.other_comprehensive_income),
       deductions: sourced(deductions, current?.deductions),
       cost_basis_elections: current?.cost_basis_elections ?? [],
-      deemed_acquisition_values: jurisdiction === 'KOREA' && year >= 2027
+      deemed_acquisition_values: askPrices
         ? deemedValues.map(item => ({
           asset_id: {
             symbol: item.symbol,
@@ -102,7 +111,7 @@ function TaxpayerInputForm({ jurisdiction, year, snapshot }: { jurisdiction: Jur
           observed_at: '2026-12-31T15:00:00Z',
           source_id: sourceID,
         }))
-        : current?.deemed_acquisition_values ?? [],
+        : stored.values,
       adjustments: current?.adjustments ?? [],
       sources: [...retainedSources, { source_id: sourceID, kind: 'USER_DECLARATION', title: sourceTitle, issuer, document_date: documentDate, content_sha256: contentHash }],
     };
@@ -127,7 +136,7 @@ function TaxpayerInputForm({ jurisdiction, year, snapshot }: { jurisdiction: Jur
       <label className="flex flex-col gap-2 text-sm">기타 종합소득 ({currency}, 선택)<input className={fieldClass} inputMode="decimal" pattern={amountPattern} value={otherIncome} onChange={e => setOtherIncome(e.target.value)} placeholder="0" /></label>
       <label className="flex flex-col gap-2 text-sm">공제 입력 ({currency}, 선택)<input className={fieldClass} inputMode="decimal" pattern={amountPattern} value={deductions} onChange={e => setDeductions(e.target.value)} placeholder="0" /></label>
     </div>
-    {jurisdiction === 'KOREA' && year >= 2027 && <fieldset className="space-y-3 rounded-lg border border-border p-4"><legend className="px-2 text-sm font-medium">2027년 이전 보유분 기준가</legend>
+    {askPrices && <fieldset className="space-y-3 rounded-lg border border-border p-4"><legend className="px-2 text-sm font-medium">2027년 이전 보유분 기준가</legend>
       <p className="text-xs text-muted-foreground">2027년 1월 1일 0시(한국 시간)에 보유한 자산마다 2026년 말 1개당 시가를 입력합니다. 계산에서는 실제 취득가액과 비교해 큰 금액을 사용합니다.</p>
       {deemedValues.map((item, index) => <div key={index} className="grid gap-3 rounded-md bg-muted/50 p-3 md:grid-cols-5">
         <label className="flex flex-col gap-1 text-xs">자산 기호<input className={fieldClass} required maxLength={50} value={item.symbol} onChange={e => setDeemedValues(values => values.map((value, i) => i === index ? { ...value, symbol: e.target.value } : value))} placeholder="BTC" /></label>
@@ -152,6 +161,7 @@ function TaxpayerInputForm({ jurisdiction, year, snapshot }: { jurisdiction: Jur
 
 export function TaxpayerInputs({ jurisdiction, year }: { jurisdiction: Jurisdiction; year: number }) {
   const latest = useLatestTaxpayerInputSnapshot(jurisdiction, year);
+  const catalog = useLegalTaxPolicyCatalog(jurisdiction, year);
   const snapshot = latest.data;
   const missing = latest.error instanceof ApiRequestError && latest.error.code === 'NOT_FOUND';
   return <section className="rounded-xl border border-border bg-card p-5 space-y-4">
@@ -166,6 +176,6 @@ export function TaxpayerInputs({ jurisdiction, year }: { jurisdiction: Jurisdict
       <dt className="text-muted-foreground">내용 검증값</dt><dd className="break-all">{snapshot.content_digest}</dd>
       {snapshot.supersedes_snapshot_id && <><dt className="text-muted-foreground">이전 버전</dt><dd className="break-all">{snapshot.supersedes_snapshot_id}</dd></>}
     </dl>}
-    {(missing || snapshot) && <TaxpayerInputForm key={snapshot?.id ?? 'new'} jurisdiction={jurisdiction} year={year} snapshot={snapshot} />}
+    {(missing || snapshot) && <TaxpayerInputForm key={snapshot?.id ?? 'new'} jurisdiction={jurisdiction} year={year} snapshot={snapshot} askPrices={deemedValuesRequired(catalog.data)} />}
   </section>;
 }

@@ -6,6 +6,7 @@ import { TaxpayerInputs } from '@/components/tax/taxpayer-inputs';
 import { LegalTaxPreview } from '@/components/tax/legal-tax-preview';
 import { Button } from '@/components/ui/button';
 import { formatAmount } from '@/lib/amount';
+import { legalPolicyNotice } from '@/lib/legal-policy-status';
 import { ApiRequestError } from '@/types';
 import { ACCOUNTING_POLICY_V2 } from '@/types/tax';
 import type { AccountingRun, AccountingRunEntries, AccountingRunEntryKind, AccountingRunResult, CostBasisMethod, Jurisdiction, TaxProfile } from '@/types/tax';
@@ -59,7 +60,7 @@ function LegalTaxAvailability({ jurisdiction, year }: { jurisdiction: Jurisdicti
     {catalog.error && <><ErrorNotice error={catalog.error} /><Button variant="outline" onClick={() => catalog.refetch()}>정책 상태 다시 확인</Button></>}
     {catalog.data && (catalog.data.calculation_available
       ? <><p className="text-sm">검토를 마친 적용 가능한 법률 정책 {catalog.data.policies.filter(policy => policy.release_state === 'ACTIVE' && policy.calculation_available).length}개가 등록되어 있습니다.</p><p className="text-sm text-muted-foreground">저장된 회계 결과와 납세자 확인 입력을 선택해 아래에서 재현 가능한 세액 미리보기를 만들 수 있습니다.</p></>
-      : <p className="text-sm text-muted-foreground">{year}년 {jurisdiction === 'KOREA' ? '한국' : '일본'}에 적용할 활성 법률 정책이 아직 등록되지 않았습니다. 거래 손익 보고서는 계산 근거를 보존하지만 신고 세액을 산출하지 않습니다.</p>)}
+      : <p className="rounded-md bg-amber-50 p-3 text-sm text-amber-900">{legalPolicyNotice(catalog.data)}</p>)}
   </section>;
 }
 function CreateProfile({ year }: { year: number }) {

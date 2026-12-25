@@ -69,19 +69,11 @@ root/order and mobile layout. Require `result: PASS`. The batch is two individua
 verified cryptographic receipts with Merkle membership, not a recursive aggregate
 proof. Application services and storage are actual; pricing/FX remain fixtures.
 
-## Retained Korea legal-tax reports
+## Korea legal tax
 
-Start a fresh production stack with `--tax-fixture --tax-http-check
---keep-legal-current --production-web`, then log in as
-`legal-tax-run@example.com` with the local fixture password `Password123!`. Run
-`legal-tax-reports.js` as a Playwright CLI function file and require its returned
-`result: PASS`. It selects the retained 2027 legal run, reuses the current PDF
-artifact through the actual create route, lists all three formats, downloads each
-through the Web checksum verifier, checks policy/file digest disclosure and the
-non-filing disclaimer, then checks desktop and 390px mobile layouts. The Tax HTTP
-fixture already verifies complete file semantics, owner isolation and restart; this
-browser step proves the product UI and browser download boundary. It does not claim
-tax-authority filing or payment acceptance.
+There is no browser script for legal-tax runs and reports: no Korean legal policy is
+active, so the fixture stack cannot create one. `tests/api/legal-policy-status.test.ts`
+renders the notice, the hidden price fields and the stored runs of a withdrawn policy.
 
 ## WalletConnect configuration fallback
 
