@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
-import { LegalTaxReports } from '@/components/tax/legal-tax-reports';
+import { LegalTaxReports, type RunPolicyState } from '@/components/tax/legal-tax-reports';
 import { useCheckLegalTaxRun, useCreateLegalTaxRun, useLatestTaxpayerInputSnapshot, useLegalTaxPolicyCatalog, useLegalTaxRuns } from '@/hooks/useTax';
 import { formatAmount } from '@/lib/amount';
 import { isWithdrawn, legalPolicyNotice } from '@/lib/legal-policy-status';
@@ -27,7 +27,7 @@ const freshnessLabel: Record<LegalTaxRun['freshness'], string> = {
   STALE_POLICY: '법률 정책이 변경되거나 철회됨',
 };
 
-function CalculationResult({ run, calculation, withdrawn, canReport, onCheck, checking }: { run: LegalTaxRun; calculation: LegalTaxCalculation; withdrawn: boolean; canReport: boolean; onCheck: () => void; checking: boolean }) {
+function CalculationResult({ run, calculation, withdrawn, policyState, onCheck, checking }: { run: LegalTaxRun; calculation: LegalTaxCalculation; withdrawn: boolean; policyState: RunPolicyState; onCheck: () => void; checking: boolean }) {
   return <div className="space-y-4" aria-live="polite">
     <div className={warningClass}>{withdrawn && <p className="mb-2 font-semibold">철회된 법률 정책으로 계산한 결과입니다. 아래 금액을 낼 세금으로 보지 마세요.</p>}<p>이 결과는 선택한 정책과 불변 입력으로 보존한 재현 가능한 세액 계산입니다. 세무 신고 접수나 과세관청의 확정을 의미하지 않습니다.</p><p className="mt-2 text-xs">실행 번호 {run.id} · {new Date(run.created_at).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul' })}</p><p className="mt-1 text-xs">{freshnessLabel[run.freshness]}</p></div>
     <Button variant="outline" disabled={checking} onClick={onCheck}>{checking ? '현재 자료와 비교 중…' : '현재 정책·자료와 비교'}</Button>
@@ -46,7 +46,7 @@ function CalculationResult({ run, calculation, withdrawn, canReport, onCheck, ch
     </dl>
     {calculation.annual_assets.length > 0 && <details><summary className="cursor-pointer text-sm font-medium">연평균·간주취득가액 계산 근거</summary><ul className="mt-3 space-y-3">{calculation.annual_assets.map(item => <li key={`${item.year}:${item.asset_id.symbol}:${item.asset_id.chain_id ?? ''}:${item.asset_id.contract ?? ''}`} className="rounded-md border border-border p-3 text-xs"><p className="font-medium">{item.year}년 · {item.asset_id.symbol}</p><p className="mt-1">실제 기초원가 {formatAmount(item.actual_opening_cost_basis, calculation.currency)} · 선택 기초원가 {formatAmount(item.selected_opening_cost_basis, calculation.currency)}</p>{item.deemed_unit_market_value && <p className="mt-1">간주 1개당 시가 {formatAmount(item.deemed_unit_market_value, calculation.currency)}</p>}<p className="mt-1">처분 수량 {formatAmount(item.disposed_quantity)} · 인정 처분원가 {formatAmount(item.allowable_disposed_cost_basis, calculation.currency)}</p></li>)}</ul></details>}
     <details className="text-xs text-muted-foreground"><summary className="cursor-pointer">재현·검증 정보</summary><dl className="mt-2 grid gap-2 break-all sm:grid-cols-[10rem_1fr]"><dt>계산 버전</dt><dd>{calculation.calculation_version}</dd><dt>계산 검증값</dt><dd>{calculation.calculation_digest}</dd><dt>회계 실행 검증값</dt><dd>{calculation.accounting_run_digest}</dd><dt>납세자 입력 검증값</dt><dd>{calculation.taxpayer_input_digest}</dd><dt>절사 규칙</dt><dd>{calculation.rounding_rule}</dd></dl></details>
-    <LegalTaxReports run={run} canCreate={canReport} />
+    <LegalTaxReports run={run} policyState={policyState} />
   </div>;
 }
 
@@ -77,6 +77,10 @@ function StoredRuns({ runs, created, catalog, policies, selectedRunID, onSelect 
       ? created
       : runs.find(item => item.id === selectedRunID) ?? (!selectedRunID ? runs[0] : undefined);
   const withdrawn = (item: LegalTaxRun) => !!catalog && isWithdrawn(item, catalog);
+  const policyState = (item: LegalTaxRun): RunPolicyState => {
+    if (!catalog) return 'UNKNOWN';
+    return policies.some(policy => policy.policy_id === item.calculation.policy.policy_id) ? 'AVAILABLE' : 'UNAVAILABLE';
+  };
   if (runs.length === 0 && !retained) return null;
 
   return <div className="space-y-4">
@@ -84,7 +88,7 @@ function StoredRuns({ runs, created, catalog, policies, selectedRunID, onSelect 
     {[...runs, ...retained ? [retained] : []].some(withdrawn) && <p className={warningClass}>철회된 법률 정책으로 계산한 저장 결과가 있습니다. 기록과 보고서는 그대로 보존하지만, 이 정책으로 새 결과를 만들 수 없습니다.</p>}
     {check.error && <ErrorNotice error={check.error} />}
     {runs.length > 0 && <div><p className="text-sm font-medium">보존된 세액 실행</p><div className="mt-2 flex flex-wrap gap-2">{runs.map(item => <Button key={item.id} className="h-auto max-w-full whitespace-normal text-left" variant={retained?.id === item.id ? 'default' : 'outline'} onClick={() => onSelect(item.id)}>{withdrawn(item) && '철회된 정책 · '}{new Date(item.created_at).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul' })} · {formatAmount(item.calculation.total_tax, item.calculation.currency)}</Button>)}</div></div>}
-    {retained && <CalculationResult run={retained} calculation={retained.calculation} withdrawn={withdrawn(retained)} canReport={policies.some(policy => policy.policy_id === retained.calculation.policy.policy_id)} checking={check.isPending} onCheck={() => check.mutate(retained.id, { onSuccess: checked => onSelect(checked.id) })} />}
+    {retained && <CalculationResult run={retained} calculation={retained.calculation} withdrawn={withdrawn(retained)} policyState={policyState(retained)} checking={check.isPending} onCheck={() => check.mutate(retained.id, { onSuccess: checked => onSelect(checked.id) })} />}
   </div>;
 }
 

@@ -6,13 +6,34 @@ import runFixture from '../../../tracevault-contracts/http/fixtures/legal-tax-ru
 import reportsFixture from '../../../tracevault-contracts/http/fixtures/legal-tax-reports.json';
 import snapshotFixture from '../../../tracevault-contracts/http/fixtures/taxpayer-input-snapshot.json';
 import withdrawnFixture from '../../../tracevault-contracts/http/fixtures/legal-tax-policy-catalog-withdrawn.json';
-import type { AccountingRun, LegalTaxPolicyCatalog, LegalTaxRun, TaxpayerInputPayload, TaxpayerInputSnapshot } from '@/types/tax';
+import type { AccountingRun, CreateTaxpayerInputSnapshotRequest, LegalTaxPolicyCatalog, LegalTaxRun, TaxpayerInputPayload, TaxpayerInputSnapshot } from '@/types/tax';
 
 const state = vi.hoisted(() => ({
   catalog: {} as Record<string, unknown>,
   latest: {} as Record<string, unknown>,
   runs: [] as unknown[],
+  sent: [] as unknown[],
+  onElement: undefined as ((type: unknown, props: Record<string, unknown>) => void) | undefined,
 }));
+// Rendering to text keeps no handlers, so a test can look at every element while it is created.
+vi.mock('react/jsx-runtime', async original => {
+  const runtime = await original<typeof import('react/jsx-runtime')>();
+  const watched = (create: typeof runtime.jsx): typeof runtime.jsx => (type, props, key) => {
+    state.onElement?.(type, props as Record<string, unknown>);
+    return create(type, props, key);
+  };
+  return { ...runtime, jsx: watched(runtime.jsx), jsxs: watched(runtime.jsxs) };
+});
+vi.mock('react/jsx-dev-runtime', async original => {
+  const runtime = await original<{ jsxDEV: (...args: unknown[]) => unknown }>();
+  return {
+    ...runtime,
+    jsxDEV: (...args: unknown[]) => {
+      state.onElement?.(args[0], args[1] as Record<string, unknown>);
+      return runtime.jsxDEV(...args);
+    },
+  };
+});
 const idle = { mutate: () => undefined, isPending: false, error: null, data: undefined };
 vi.mock('@/hooks/useTax', () => ({
   useLegalTaxPolicyCatalog: () => state.catalog,
@@ -20,7 +41,7 @@ vi.mock('@/hooks/useTax', () => ({
   useLegalTaxRuns: () => ({ data: { runs: state.runs, has_more: false }, error: null }),
   useCreateLegalTaxRun: () => idle,
   useCheckLegalTaxRun: () => idle,
-  useCreateTaxpayerInputSnapshot: () => idle,
+  useCreateTaxpayerInputSnapshot: () => ({ ...idle, mutate: (request: unknown) => { state.sent.push(request); } }),
 }));
 vi.mock('@/hooks/useLegalTaxReports', () => ({
   useCreateLegalTaxReport: () => idle,
@@ -135,6 +156,64 @@ describe('tax components', () => {
     expect(page).not.toContain(CREATE);
     expect(page).not.toContain(REPORT);
     expect(inputs()).not.toContain(PRICES);
+  });
+
+  it('gives the reason why a stored run allows no new report', () => {
+    const GONE = '이 실행의 정책을 더 이상 사용할 수 없어 새 보고서를 만들 수 없습니다';
+    const UNKNOWN = '이 실행의 정책 상태를 확인하지 못해 지금은 새 보고서를 만들 수 없습니다';
+    const KEPT = '이미 저장된 파일은 내려받을 수 있습니다';
+    const cases = [
+      { catalog: loaded(available()), shown: [REPORT], hidden: [GONE, UNKNOWN, KEPT] },
+      { catalog: loaded(withdrawnRunPolicy), shown: [GONE, KEPT], hidden: [UNKNOWN, REPORT] },
+      { catalog: { data: undefined, error: new Error('unavailable'), isLoading: false }, shown: [UNKNOWN, KEPT], hidden: [GONE, REPORT] },
+    ];
+    for (const { catalog, shown, hidden } of cases) {
+      state.catalog = catalog;
+      const page = preview();
+      for (const text of shown) expect(page).toContain(text);
+      for (const text of hidden) expect(page).not.toContain(text);
+    }
+  });
+
+  describe('a new version of the taxpayer input', () => {
+    const [source] = snapshot.payload.sources;
+    const price = { asset_id: { symbol: 'BTC' }, market_value: { value: '123456789.5', scale: 1 }, observed_at: '2026-12-31T15:00:00Z', source_id: source.source_id };
+
+    /** Submits the form that the page renders. `typed` replaces the value of a field, as a user would. */
+    function submit(typed: Record<string, string> = {}): TaxpayerInputPayload {
+      let onSubmit: ((event: { preventDefault: () => void }) => void) | undefined;
+      state.sent = [];
+      state.onElement = (type, props) => {
+        if (type === 'form') onSubmit = props.onSubmit as typeof onSubmit;
+        if (type === 'input' && typeof props.value === 'string' && props.value in typed) {
+          (props.onChange as (event: unknown) => void)({ target: { value: typed[props.value] } });
+        }
+      };
+      try { inputs(); } finally { state.onElement = undefined; }
+      onSubmit!({ preventDefault: () => undefined });
+      expect(state.sent).toHaveLength(1);
+      return (state.sent[0] as CreateTaxpayerInputSnapshotRequest).payload;
+    }
+
+    beforeEach(() => {
+      state.latest = { data: { ...snapshot, payload: { ...snapshot.payload, deemed_acquisition_values: [price] } }, error: null, isLoading: false };
+    });
+
+    it('sends stored prices and their source back unchanged when no price is asked for', () => {
+      const same = submit();
+      expect(same.deemed_acquisition_values).toEqual([price]);
+      expect(same.sources).toEqual([source]);
+
+      const renamed = submit({ [source.source_id]: 'second-declaration', [source.title]: 'Second declaration' });
+      expect(renamed.deemed_acquisition_values).toEqual([price]);
+      expect(renamed.sources).toEqual([source, { ...source, source_id: 'second-declaration', title: 'Second declaration' }]);
+    });
+
+    it('sends the prices of the form when an available policy asks for them', () => {
+      state.catalog = loaded(available());
+      const changed = submit({ [price.market_value.value]: '2' });
+      expect(changed.deemed_acquisition_values).toEqual([{ ...price, market_value: { value: '2', scale: 0 } }]);
+    });
   });
 
   it('offers the calculation and the prices for an available policy', () => {
