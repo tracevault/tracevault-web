@@ -52,6 +52,7 @@ vi.mock('@/hooks/useLegalTaxReports', () => ({
 import { LegalTaxPreview } from '@/components/tax/legal-tax-preview';
 import { keepStoredPrices, TaxpayerInputs } from '@/components/tax/taxpayer-inputs';
 import { deemedValuesRequired, isWithdrawn, legalPolicyNotice } from '@/lib/legal-policy-status';
+import { ApiRequestError } from '@/types';
 
 const withdrawn = withdrawnFixture.data as LegalTaxPolicyCatalog;
 const storedRun = runFixture.data as unknown as LegalTaxRun;
@@ -178,9 +179,11 @@ describe('tax components', () => {
   describe('a new version of the taxpayer input', () => {
     const [source] = snapshot.payload.sources;
     const price = { asset_id: { symbol: 'BTC' }, market_value: { value: '123456789.5', scale: 1 }, observed_at: '2026-12-31T15:00:00Z', source_id: source.source_id };
+    const exchange = { ...source, source_id: 'exchange-prices', title: 'Exchange prices' };
+    const token = { asset_id: { symbol: 'USDC', chain_id: '1', contract: '0x' + 'c'.repeat(40) }, market_value: { value: '1400.25', scale: 2 }, observed_at: '2026-12-31T15:00:00Z', source_id: exchange.source_id };
 
     /** Submits the form that the page renders. `typed` replaces the value of a field, as a user would. */
-    function submit(typed: Record<string, string> = {}): TaxpayerInputPayload {
+    function submit(typed: Record<string, string> = {}): CreateTaxpayerInputSnapshotRequest {
       let onSubmit: ((event: { preventDefault: () => void }) => void) | undefined;
       state.sent = [];
       state.onElement = (type, props) => {
@@ -192,27 +195,37 @@ describe('tax components', () => {
       try { inputs(); } finally { state.onElement = undefined; }
       onSubmit!({ preventDefault: () => undefined });
       expect(state.sent).toHaveLength(1);
-      return (state.sent[0] as CreateTaxpayerInputSnapshotRequest).payload;
+      return state.sent[0] as CreateTaxpayerInputSnapshotRequest;
     }
 
     beforeEach(() => {
-      state.latest = { data: { ...snapshot, payload: { ...snapshot.payload, deemed_acquisition_values: [price] } }, error: null, isLoading: false };
+      state.latest = { data: { ...snapshot, revision: 7, payload: { ...snapshot.payload, deemed_acquisition_values: [price, token], sources: [source, exchange] } }, error: null, isLoading: false };
     });
 
-    it('sends stored prices and their source back unchanged when no price is asked for', () => {
-      const same = submit();
-      expect(same.deemed_acquisition_values).toEqual([price]);
-      expect(same.sources).toEqual([source]);
+    it('names the year and the version that it follows', () => {
+      expect(submit()).toMatchObject({ jurisdiction: 'KOREA', tax_year: 2027, expected_latest_revision: 7 });
+      state.latest = { data: undefined, error: new ApiRequestError('NOT_FOUND', 'no input yet'), isLoading: false };
+      expect(submit()).toMatchObject({ jurisdiction: 'KOREA', tax_year: 2027, expected_latest_revision: 0 });
+    });
 
-      const renamed = submit({ [source.source_id]: 'second-declaration', [source.title]: 'Second declaration' });
-      expect(renamed.deemed_acquisition_values).toEqual([price]);
-      expect(renamed.sources).toEqual([source, { ...source, source_id: 'second-declaration', title: 'Second declaration' }]);
+    it('sends stored prices and their sources back unchanged when no price is asked for', () => {
+      const same = submit().payload;
+      expect(same.deemed_acquisition_values).toEqual([price, token]);
+      expect(same.sources).toEqual([exchange, source]);
+
+      const renamed = submit({ [source.source_id]: 'second-declaration', [source.title]: 'Second declaration' }).payload;
+      expect(renamed.deemed_acquisition_values).toEqual([price, token]);
+      expect(renamed.sources).toEqual([exchange, source, { ...source, source_id: 'second-declaration', title: 'Second declaration' }]);
     });
 
     it('sends the prices of the form when an available policy asks for them', () => {
       state.catalog = loaded(available());
-      const changed = submit({ [price.market_value.value]: '2' });
-      expect(changed.deemed_acquisition_values).toEqual([{ ...price, market_value: { value: '2', scale: 0 } }]);
+      const changed = submit({ [price.market_value.value]: '2' }).payload;
+      expect(changed.deemed_acquisition_values).toHaveLength(2);
+      expect(changed.deemed_acquisition_values[0]).toEqual({ ...price, market_value: { value: '2', scale: 0 } });
+      // The form names the edited source for every price, also for an unchanged one, so the source is not compared.
+      expect(changed.deemed_acquisition_values[1]).toMatchObject({ asset_id: token.asset_id, market_value: token.market_value, observed_at: token.observed_at });
+      expect(changed.sources).toEqual([exchange, source]);
     });
   });
 
