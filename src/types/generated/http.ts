@@ -3515,7 +3515,7 @@ export interface components {
             policies: components["schemas"]["LegalTaxPolicy"][];
             calculation_available: boolean;
             /** @enum {string} */
-            unavailable_reason: "" | "NO_ACTIVE_REVIEWED_POLICY";
+            unavailable_reason: "" | "NO_ACTIVE_REVIEWED_POLICY" | "LAW_CHANGE_UNCONFIRMED" | "NOT_TAXABLE_YEAR";
         };
         LegalTaxPolicyCatalogEnvelope: {
             /** @enum {boolean} */

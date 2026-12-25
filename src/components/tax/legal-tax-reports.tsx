@@ -24,7 +24,16 @@ function errorText(error: unknown) {
   return error instanceof Error ? error.message : '법정 세액 보고서 요청을 처리하지 못했습니다.';
 }
 
-export function LegalTaxReports({ run }: { run: LegalTaxRun }) {
+/** UNKNOWN: the policy catalog could not be read, so nothing is said about the policy of the run. */
+export type RunPolicyState = 'AVAILABLE' | 'UNAVAILABLE' | 'UNKNOWN';
+
+const reportNotes: Record<RunPolicyState, string> = {
+  AVAILABLE: '이 실행에 묶인 정책·회계·납세자 입력을 다시 확인한 뒤 파일을 보존합니다.',
+  UNAVAILABLE: '이 실행의 정책을 더 이상 사용할 수 없어 새 보고서를 만들 수 없습니다. 이미 저장된 파일은 내려받을 수 있습니다.',
+  UNKNOWN: '이 실행의 정책 상태를 확인하지 못해 지금은 새 보고서를 만들 수 없습니다. 이미 저장된 파일은 내려받을 수 있습니다.',
+};
+
+export function LegalTaxReports({ run, policyState }: { run: LegalTaxRun; policyState: RunPolicyState }) {
   const [format, setFormat] = useState<AccountingReportFormat>('PDF');
   const [cursors, setCursors] = useState<string[]>([]);
   const [downloading, setDownloading] = useState('');
@@ -63,10 +72,10 @@ export function LegalTaxReports({ run }: { run: LegalTaxRun }) {
 
   return <section className="space-y-4 border-t border-border pt-5" aria-label="법정 세액 보고서">
     <h4 className="font-medium">법정 세액 보고서</h4>
-    <p className="text-sm text-muted-foreground">이 실행에 묶인 정책·회계·납세자 입력을 다시 확인한 뒤 파일을 보존합니다. 저장된 파일은 재현 가능한 계산 기록이며 신고 접수증이나 납부 영수증이 아닙니다.</p>
+    <p className="text-sm text-muted-foreground">{reportNotes[policyState]} 저장된 파일은 재현 가능한 계산 기록이며 신고 접수증이나 납부 영수증이 아닙니다.</p>
     <div className="flex flex-wrap items-end gap-3">
-      <label className="flex flex-col gap-2 text-sm">보고서 형식<select className="rounded-md border border-input bg-background px-3 py-2 text-sm" value={format} onChange={event => setFormat(event.target.value as AccountingReportFormat)}><option value="PDF">PDF · 세액 요약 (영문)</option><option value="CSV">CSV · 세액과 연도별 자산 근거</option><option value="JSON">JSON · 전체 정책·계산 근거</option></select></label>
-      <Button disabled={create.isPending} onClick={() => create.mutate({ legal_tax_run_id: run.id, expected_calculation_digest: run.calculation.calculation_digest, format }, { onSuccess: () => setCursors([]) })}>{create.isPending ? '현재성을 확인하고 생성 중…' : '법정 세액 보고서 생성'}</Button>
+      {policyState === 'AVAILABLE' && <><label className="flex flex-col gap-2 text-sm">보고서 형식<select className="rounded-md border border-input bg-background px-3 py-2 text-sm" value={format} onChange={event => setFormat(event.target.value as AccountingReportFormat)}><option value="PDF">PDF · 세액 요약 (영문)</option><option value="CSV">CSV · 세액과 연도별 자산 근거</option><option value="JSON">JSON · 전체 정책·계산 근거</option></select></label>
+      <Button disabled={create.isPending} onClick={() => create.mutate({ legal_tax_run_id: run.id, expected_calculation_digest: run.calculation.calculation_digest, format }, { onSuccess: () => setCursors([]) })}>{create.isPending ? '현재성을 확인하고 생성 중…' : '법정 세액 보고서 생성'}</Button></>}
       <Button variant="outline" disabled={reports.isFetching} onClick={() => reports.refetch()}>보고서 목록 새로고침</Button>
     </div>
     {create.error && <p role="alert" className="text-sm text-red-600 break-words">{errorText(create.error)}</p>}
