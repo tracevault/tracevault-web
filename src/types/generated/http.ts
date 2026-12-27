@@ -833,7 +833,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Verify retained source and actual provider receipt. Does not certify currentness, source issuer or tax law. Invalid proofs must not be presented as verified. */
+        /** @description Verify retained source and actual provider receipt. A proof made with a withdrawn SDK returns 412 and stays unchanged; request a new proof instead. Does not certify currentness, source issuer or tax law. Invalid proofs must not be presented as verified. */
         post: operations["verifyFrozenProof"];
         delete?: never;
         options?: never;
@@ -2889,8 +2889,11 @@ export interface components {
         ProofVerificationContext: {
             /** @enum {string} */
             scheme: "risc0-source-v1";
-            /** @enum {string} */
-            sdk_version: "3.0.6";
+            /**
+             * @description New proofs use 3.2.0. 3.0.6 is withdrawn because its receipts can be forged; it appears only on retained proofs, which can be read but no longer verified.
+             * @enum {string}
+             */
+            sdk_version: "3.2.0" | "3.0.6";
             /** @enum {string} */
             receipt_encoding: "bincode-1.3-fixedint-v1";
             program_image_id: string;

@@ -5,7 +5,10 @@ import batchFixtures from '../../../tracevault-contracts/http/fixtures/proof-bat
 vi.mock('@/lib/auth', () => ({
   getSession: () => ({ version: 1, id: 'owned-login', accessToken: 'owned-access', refreshToken: null }),
   assertSession: () => ({ version: 1, id: 'owned-login', accessToken: 'owned-access', refreshToken: null }), getAccessToken: () => 'owned-access', getRefreshToken: () => null, setAccessToken: vi.fn(), setRefreshToken: vi.fn(), clearTokens: vi.fn() }));
-import { proofBatchIntentKey, proofIntentKey, requestProof, requestProofBatch } from '@/lib/api/proof';
+import proofContext from '../../../tracevault-contracts/http/fixtures/proof-verification-context.json';
+import contract from '../../../tracevault-contracts/proof/verification-context-v1.json';
+import type { FrozenProof } from '@/types/proof';
+import { proofBatchIntentKey, proofIntentKey, proofWithdrawn, requestProof, requestProofBatch } from '@/lib/api/proof';
 const owner = fixtures.prepare.data.user_id, reference = fixtures.prepare.data.reference_id;
 const reply = (data: unknown) => new Response(JSON.stringify({ success: true, data }));
 function storage(): Storage { const map = new Map<string,string>(); return { get length() { return map.size; }, clear: () => map.clear(), getItem: k => map.get(k) ?? null, key: i => [...map.keys()][i] ?? null, removeItem: k => { map.delete(k); }, setItem: (k,v) => { map.set(k,v); } }; }
@@ -56,4 +59,9 @@ it('rejects duplicate durable batch inputs before storage or network mutation', 
  vi.stubGlobal('crypto', webcrypto);const retained=storage();const fetcher=vi.fn();vi.stubGlobal('fetch',fetcher);
  const item={input_id:batchFixtures.queued.data.items[0].input_id,expected_sha256:batchFixtures.queued.data.items[0].expected_sha256};
  await expect(requestProofBatch(owner,[item,item],'risc0-source-v1',new AbortController().signal,retained)).rejects.toThrow('서로 다른');expect(retained.length).toBe(0);expect(fetcher).not.toHaveBeenCalled();
+});
+it('treats the SDK versions that the contract withdraws as no longer verifiable', () => {
+ const proof=(sdk_version?: string)=>({verification_context:sdk_version?{...proofContext,sdk_version}:undefined}) as FrozenProof;
+ expect(contract.withdrawn_sdk_versions.map(version=>proofWithdrawn(proof(version)))).toEqual([true]);
+ expect(proofWithdrawn(proof())).toBe(true);expect(proofWithdrawn(proof(proofContext.sdk_version))).toBe(false);
 });
