@@ -9,6 +9,9 @@ export function proofArtifact(proof: FrozenProof, part: 'receipt' | 'statement' 
 export function downloadProof(proof: FrozenProof, part: 'receipt' | 'statement' | 'manifest', signal: AbortSignal) {
   return apiFile(`${base}/${encodeURIComponent(proof.id)}/${part}`, proofArtifact(proof, part), signal, { code: 'INVALID_PROOF_FILE', message: '증명 파일의 내용이나 검증 정보가 일치하지 않습니다. 다시 내려받아 주세요.' });
 }
+/** Receipts of this SDK version can be forged, so the service no longer verifies them.
+ * Proofs without a context are even older. */
+export function proofWithdrawn(proof: FrozenProof) { return (proof.verification_context?.sdk_version ?? '3.0.6') === '3.0.6'; }
 interface Intent { request_id: string; provider: string; input?: ProofInputSnapshot; job_id?: string }
 export function proofIntentKey(owner: string, kind: ProofSourceKind, reference: string) { return `tracevault-proof-request:${owner}:${kind}:${reference}`; }
 

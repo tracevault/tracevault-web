@@ -833,7 +833,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Verify retained source and actual provider receipt. Does not certify currentness, source issuer or tax law. Invalid proofs must not be presented as verified. */
+        /** @description Verify retained source and actual provider receipt. A proof made with a withdrawn SDK returns 412 and stays unchanged; request a new proof instead. Does not certify currentness, source issuer or tax law. Invalid proofs must not be presented as verified. */
         post: operations["verifyFrozenProof"];
         delete?: never;
         options?: never;
@@ -2813,7 +2813,10 @@ export interface components {
             reference_id: string;
             /** @enum {string} */
             proof_type: "LEDGER_EVENT" | "ACCOUNTING_RUN";
-            /** @enum {string} */
+            /**
+             * @description Stored result of an earlier check. It has no value when verification_context is absent or names a withdrawn SDK.
+             * @enum {string}
+             */
             status: "GENERATED" | "VERIFIED";
             provider: string;
             proof_hash: string;
@@ -2828,7 +2831,7 @@ export interface components {
             /** Format: date-time */
             verified_at?: string;
             statement?: components["schemas"]["FrozenProofStatement"];
-            /** @description Immutable public verifier identity, absent on legacy records. Missing historical verifier is an availability failure, not a false-proof verdict. */
+            /** @description Immutable public verifier identity. It is absent on the oldest records; their verification is refused like that of a withdrawn SDK. A missing historical verifier is an availability failure, not a false-proof verdict. */
             verification_context?: components["schemas"]["ProofVerificationContext"];
             verification_manifest: components["schemas"]["ProofArtifact"];
         };
@@ -2889,8 +2892,11 @@ export interface components {
         ProofVerificationContext: {
             /** @enum {string} */
             scheme: "risc0-source-v1";
-            /** @enum {string} */
-            sdk_version: "3.0.6";
+            /**
+             * @description New proofs use 3.2.0. 3.0.6 is withdrawn because its receipts can be forged; it appears only on retained proofs, which can be read but no longer verified.
+             * @enum {string}
+             */
+            sdk_version: "3.2.0" | "3.0.6";
             /** @enum {string} */
             receipt_encoding: "bincode-1.3-fixedint-v1";
             program_image_id: string;
