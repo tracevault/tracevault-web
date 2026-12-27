@@ -8,6 +8,7 @@ import { useAuthStore } from '@/stores';
 import { Button } from '@/components/ui/button';
 import { apiClient } from '@/lib/api';
 import { downloadProof, proofArtifact, proofWithdrawn, requestProofBatch } from '@/lib/api/proof';
+import { BatchProofNotice } from '@/components/proof/batch-proof-notice';
 import { proofStates } from '@/components/proof/proof-request';
 import type { FrozenProof, FrozenProofBatchJob, FrozenProofBatchJobList, ProofBatch, ProofBatchList, ProofJob, ProofJobList, ProofVerification } from '@/types/proof';
 
@@ -67,14 +68,6 @@ function BatchJobs({ owner, candidates, selectedIds, onChanged }: { owner: strin
   </section>;
 }
 
-/** One worker makes all proofs of a batch, so the version of the first one is the version of all. */
-function BatchProofNotice({ owner, proofId }: { owner: string; proofId?: string }) {
-  const proof = useQuery({ queryKey: ['frozen-proof', owner, proofId], queryFn: ({ signal }) => apiClient<FrozenProof>(`/api/v1/proofs/${encodeURIComponent(proofId!)}`, { signal }), enabled: !!proofId, retry: false });
-  if (proof.error) return <p role="alert" className="text-red-600">이 배치의 증명을 만든 버전을 확인하지 못했습니다. 확인될 때까지 증명으로 쓰지 마세요. <button className="underline" onClick={() => proof.refetch()}>다시 확인</button></p>;
-  if (!proof.data || !proofWithdrawn(proof.data)) return null;
-  return <p role="alert" className="text-red-600">이 배치의 증명은 모두 위조 결함이 발견되어 사용을 중단한 버전으로 만들어졌습니다. 이제 검증할 수 없고 증명으로 쓸 수 없습니다. 위 작업 목록에서 필요한 입력을 선택해 배치를 다시 요청해 주세요. 이전 배치가 ‘완료’로 나오면 ‘별도 배치 새로 요청’을 누르면 됩니다.</p>;
-}
-
 const batchStates: Record<ProofBatch['status'], string> = {
   PENDING: '대기', PROCESSING: '처리 중', COMPLETED: '완료', PARTIAL_FAILURE: '일부 실패', FAILED: '실패',
 };
@@ -91,7 +84,7 @@ function BatchHistory({ owner }: { owner: string }) {
     {batches.isLoading && <p role="status">배치 목록을 불러오는 중…</p>}
     {batches.error && <p role="alert" className="text-red-600">{proofErrorText(batches.error)}</p>}
     {batches.data && <><p className="text-sm">전체 {batches.data.total_count}개</p>{batches.data.batches.length === 0 ? <p>보존된 배치가 없습니다.</p> : <ul className="space-y-2">{batches.data.batches.map(batch => <li key={batch.id} className="rounded-lg border p-4"><button className="w-full text-left space-y-1" aria-pressed={selected === batch.id} onClick={() => setSelected(batch.id)}><span className="block font-medium">{batchStates[batch.status]} · 성공 {batch.successful_count}/{batch.batch_size}</span><span className="block text-xs text-muted-foreground break-all">{new Date(batch.created_at).toLocaleString('ko-KR')} · {batch.provider} · {batch.id}</span></button></li>)}</ul>}<div className="flex gap-2"><Button variant="outline" disabled={offsets.length === 1 || batches.isFetching} onClick={() => setOffsets(v => v.slice(0, -1))}>더 최근 배치</Button><Button variant="outline" disabled={!batches.data.has_more || batches.isFetching} onClick={() => { if (batches.data?.has_more) setOffsets(v => [...v, batches.data.next_offset]); }}>더 오래된 배치</Button></div></>}
-    {selected && <div className="rounded-xl border p-5 space-y-3" aria-label="선택한 증명 배치"><h3 className="font-semibold">선택한 배치</h3>{detail.isLoading && <p role="status">배치 내용을 확인하는 중…</p>}{detail.error && <div><p role="alert" className="text-red-600">{proofErrorText(detail.error)}</p><Button variant="outline" onClick={() => detail.refetch()}>배치 다시 확인</Button></div>}{detail.data && <><p>{batchStates[detail.data.status]} · 성공 {detail.data.successful_count}건 · 실패 {detail.data.failed_count}건</p><BatchProofNotice owner={owner} proofId={detail.data.items[0]?.proof_id} /><p className="text-xs break-all text-muted-foreground">Merkle 루트 {detail.data.batch_merkle_root}</p>{Object.keys(detail.data.errors).length > 0 && <ul className="text-sm text-red-600">{Object.entries(detail.data.errors).map(([index, message]) => <li key={index}>입력 {index}: {message}</li>)}</ul>}<ol className="space-y-1 text-xs text-muted-foreground">{detail.data.items.map(item => <li key={item.proof_id} className="break-all">잎 {item.leaf_index} · 입력 {item.input_index} · 증명 {item.proof_id}</li>)}</ol></>}</div>}
+    {selected && <div className="rounded-xl border p-5 space-y-3" aria-label="선택한 증명 배치"><h3 className="font-semibold">선택한 배치</h3>{detail.isLoading && <p role="status">배치 내용을 확인하는 중…</p>}{detail.error && <div><p role="alert" className="text-red-600">{proofErrorText(detail.error)}</p><Button variant="outline" onClick={() => detail.refetch()}>배치 다시 확인</Button></div>}{detail.data && <><p>{batchStates[detail.data.status]} · 성공 {detail.data.successful_count}건 · 실패 {detail.data.failed_count}건</p><BatchProofNotice owner={owner} proofId={detail.data.items[0]?.proof_id} listInputsOf={detail.data.items.map(item => item.proof_id)} /><p className="text-xs break-all text-muted-foreground">Merkle 루트 {detail.data.batch_merkle_root}</p>{Object.keys(detail.data.errors).length > 0 && <ul className="text-sm text-red-600">{Object.entries(detail.data.errors).map(([index, message]) => <li key={index}>입력 {index}: {message}</li>)}</ul>}<ol className="space-y-1 text-xs text-muted-foreground">{detail.data.items.map(item => <li key={item.proof_id} className="break-all">잎 {item.leaf_index} · 입력 {item.input_index} · 증명 {item.proof_id}</li>)}</ol></>}</div>}
   </section>;
 }
 function JobDetail({ owner, id, onChanged }: { owner: string; id: string; onChanged: () => void }) {
