@@ -2813,7 +2813,10 @@ export interface components {
             reference_id: string;
             /** @enum {string} */
             proof_type: "LEDGER_EVENT" | "ACCOUNTING_RUN";
-            /** @enum {string} */
+            /**
+             * @description Stored result of an earlier check. It has no value when verification_context is absent or names a withdrawn SDK.
+             * @enum {string}
+             */
             status: "GENERATED" | "VERIFIED";
             provider: string;
             proof_hash: string;
@@ -2828,7 +2831,7 @@ export interface components {
             /** Format: date-time */
             verified_at?: string;
             statement?: components["schemas"]["FrozenProofStatement"];
-            /** @description Immutable public verifier identity, absent on legacy records. Missing historical verifier is an availability failure, not a false-proof verdict. */
+            /** @description Immutable public verifier identity. It is absent on the oldest records; their verification is refused like that of a withdrawn SDK. A missing historical verifier is an availability failure, not a false-proof verdict. */
             verification_context?: components["schemas"]["ProofVerificationContext"];
             verification_manifest: components["schemas"]["ProofArtifact"];
         };
